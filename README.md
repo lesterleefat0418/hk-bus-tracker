@@ -58,6 +58,7 @@ npm run build -- --base-href ./
 2. 將變更推送至 `main` 或 `master`，或在 **Actions** 手動執行 **Deploy to GitHub Pages**。
 3. Actions 會執行 `npm ci`、設定部署用 OAuth Client ID、建置網站，並將 `dist/hk-bus-tracker/browser` 發布至 Pages。
 
+<!--
 ## Google Drive 同步設定
 
 Drive 同步為選用功能；未設定 OAuth Client ID 時，網站仍可使用本機儲存。
@@ -70,9 +71,12 @@ Drive 同步為選用功能；未設定 OAuth Client ID 時，網站仍可使用
 4. 若 OAuth consent screen 處於 **Testing**，需將測試 Google 帳戶加入 Test users。要開放給一般使用者，請依 Google Cloud Console 的提示完成所需驗證。
 
 每部裝置都由使用者自行登入及授權；使用相同 Google 帳戶的裝置可同步該帳戶的備份資料。
+-->
 
+<!--
 ## 公開資料來源
 
 - 九巴／龍運：<https://data.etabus.gov.hk/v1/transport/kmb>
 - 城巴：<https://rt.data.gov.hk/v2/transport/citybus>
 - 嶼巴：<https://rt.data.gov.hk/v2/transport/nlb>
+-->
