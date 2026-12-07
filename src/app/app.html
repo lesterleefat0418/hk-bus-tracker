@@ -174,7 +174,9 @@
                   <option value="">正在載入站點…</option>
                 } @else {
                   @for (stop of routeStops(); track stop.id) {
-                    <option [value]="stop.id">{{ stop.sequence }}. {{ stop.name }}</option>
+                    <option [value]="stop.id" [selected]="selectedStop()?.id === stop.id">
+                      {{ stop.sequence }}. {{ stop.name }}
+                    </option>
                   }
                 }
               </select>
@@ -310,7 +312,9 @@
                       <option value="">正在載入站點…</option>
                     } @else {
                       @for (stop of routeStops(); track stop.id) {
-                        <option [value]="stop.id">{{ stop.sequence }}. {{ stop.name }}</option>
+                        <option [value]="stop.id" [selected]="selectedStop()?.id === stop.id">
+                          {{ stop.sequence }}. {{ stop.name }}
+                        </option>
                       }
                     }
                   </select>

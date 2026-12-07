@@ -32,4 +32,4 @@ npm run build
 
 此專案已包含 `.github/workflows/deploy.yml`。將分支推送到 GitHub，並在 repository 的 **Settings → Pages → Build and deployment** 選擇 **GitHub Actions**，workflow 便會建置並發布網站。部署網址會顯示在 repository 的 Pages 設定頁。
 
-訂閱資料儲存在瀏覽器的 local storage；API 請求由使用者瀏覽器直接送往公開資料來源。
+訂閱資料及每條路線上次選擇的上車站儲存在瀏覽器的 local storage，不會跨瀏覽器或裝置同步；API 請求由使用者瀏覽器直接送往公開資料來源。

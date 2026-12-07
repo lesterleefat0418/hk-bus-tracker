@@ -4,6 +4,7 @@ import { BusArrival, BusDataService, BusRoute, BusStop } from './bus-data.servic
 type Page = 'explore' | 'saved';
 
 const STORAGE_KEY = 'busbuddy-subscriptions';
+const STOP_STORAGE_KEY = 'busbuddy-last-stops';
 const DEFAULT_ROUTE_CODES = ['970X', '968'];
 
 @Component({
@@ -15,6 +16,7 @@ export class App implements OnInit {
   private readonly busData = inject(BusDataService);
   private detailRequest = 0;
   private arrivalRequest = 0;
+  private readonly lastStopByRoute = new Map<string, string>();
 
   protected readonly routes = signal<BusRoute[]>([]);
   protected readonly page = signal<Page>('explore');
@@ -86,6 +88,7 @@ export class App implements OnInit {
     const route = this.selectedRoute();
     if (!stop || !route) return;
     this.selectedStop.set(stop);
+    this.saveLastStop(route.id, stop.id);
     void this.loadArrivals(route, stop, this.detailRequest);
   }
 
@@ -163,6 +166,7 @@ export class App implements OnInit {
         result.warnings.length ? `${result.warnings.join('、')}，其餘路線仍可查詢。` : '',
       );
       this.subscriptions.set(this.readSubscriptions(result.routes));
+      this.readLastStops();
       const preferred =
         result.routes.find(
           (route) => route.operator === 'KMB' && route.code === '38' && route.bound === 'O',
@@ -186,8 +190,10 @@ export class App implements OnInit {
         this.arrivalError.set('這條路線目前沒有可用的上車站資料。');
         return;
       }
-      this.selectedStop.set(stops[0]);
-      await this.loadArrivals(route, stops[0], request);
+      const lastStopId = this.lastStopByRoute.get(route.id);
+      const stop = stops.find((item) => item.id === lastStopId) ?? stops[0];
+      this.selectedStop.set(stop);
+      await this.loadArrivals(route, stop, request);
     } catch (error) {
       console.error(`Unable to load stops for ${route.operator} ${route.code}.`, error);
       if (request === this.detailRequest) {
@@ -266,6 +272,42 @@ export class App implements OnInit {
             DEFAULT_ROUTE_CODES.includes(route.code),
         )
         .map((route) => route.id);
+    }
+  }
+
+  private readLastStops(): void {
+    this.lastStopByRoute.clear();
+    try {
+      const stored = localStorage.getItem(STOP_STORAGE_KEY);
+      if (stored === null) return;
+
+      const parsed: unknown = JSON.parse(stored);
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        throw new TypeError('Stored stop preferences must be an object of route and stop IDs.');
+      }
+
+      const entries = Object.entries(parsed);
+      if (!entries.every(([routeId, stopId]) => routeId.length > 0 && typeof stopId === 'string')) {
+        throw new TypeError('Stored stop preferences must contain route and stop IDs.');
+      }
+      for (const [routeId, stopId] of entries) {
+        this.lastStopByRoute.set(routeId, stopId);
+      }
+    } catch (error) {
+      console.error('Unable to load saved bus stops from local storage.', error);
+      this.storageWarning.set('無法讀取上次選擇的上車站；目前使用第一個站點。');
+    }
+  }
+
+  private saveLastStop(routeId: string, stopId: string): void {
+    this.lastStopByRoute.set(routeId, stopId);
+    this.storageWarning.set('');
+    try {
+      const stored = Object.fromEntries(this.lastStopByRoute);
+      localStorage.setItem(STOP_STORAGE_KEY, JSON.stringify(stored));
+    } catch (error) {
+      console.error('Unable to save selected bus stops to local storage.', error);
+      this.storageWarning.set('無法儲存上車站；請檢查瀏覽器的本機儲存設定。');
     }
   }
 

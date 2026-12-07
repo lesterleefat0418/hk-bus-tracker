@@ -57,6 +57,7 @@ const busData = {
 describe('App', () => {
   beforeEach(async () => {
     localStorage.removeItem('busbuddy-subscriptions');
+    localStorage.removeItem('busbuddy-last-stops');
     requestedStop = '';
     await TestBed.configureTestingModule({
       imports: [App],
@@ -133,6 +134,26 @@ describe('App', () => {
     stationSelect.dispatchEvent(new Event('change'));
     await fixture.whenStable();
 
+    expect(requestedStop).toBe('stop-2');
+    expect(localStorage.getItem('busbuddy-last-stops')).toContain('"KMB:2:O:1":"stop-2"');
+  });
+
+  it('should restore a route stop preference from browser storage', async () => {
+    localStorage.setItem('busbuddy-last-stops', '{"KMB:38:O:1":"stop-2"}');
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector('.route-card') as HTMLElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const stationSelect = fixture.nativeElement.querySelector(
+      '#boarding-stop',
+    ) as HTMLSelectElement;
+    expect(stationSelect.options.length).toBe(2);
+    expect(stationSelect.value).toBe('stop-2');
     expect(requestedStop).toBe('stop-2');
   });
 });
