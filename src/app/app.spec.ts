@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { vi } from 'vitest';
 import { BusArrival, BusDataService, BusRoute, BusStop } from './bus-data.service';
 import { GoogleDriveService } from './google-drive.service';
 import { App } from './app';
@@ -115,6 +116,22 @@ describe('App', () => {
 
     expect(fixture.nativeElement.querySelectorAll('.route-card').length).toBe(1);
     expect(fixture.nativeElement.querySelector('.route-card')?.textContent).toContain('葵盛（東）');
+  });
+
+  it('should scroll to the top when switching pages', async () => {
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const savedButton = Array.from(
+      fixture.nativeElement.querySelectorAll('.nav-item') as NodeListOf<HTMLButtonElement>,
+    ).find((button) => button.textContent?.includes('我的巴士'));
+    savedButton?.click();
+
+    expect(scrollTo).toHaveBeenCalledWith(0, 0);
+    scrollTo.mockRestore();
   });
 
   it('should add a route and request arrivals for the selected stop', async () => {

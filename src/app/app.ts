@@ -72,6 +72,7 @@ export class App implements OnInit {
   }
 
   protected setPage(page: Page): void {
+    if (this.page() !== page) window.scrollTo(0, 0);
     this.page.set(page);
     if (page === 'saved') {
       const current = this.selectedRoute();
