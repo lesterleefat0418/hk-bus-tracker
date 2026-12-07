@@ -360,6 +360,34 @@
                     {{ loadingArrivals() ? '更新中…' : '↻ 更新' }}
                   </button>
                 </div>
+                <section class="fare-summary" aria-live="polite">
+                  <div class="fare-summary-heading">
+                    <strong>每程票價</strong>
+                    @if (selectedStop(); as stop) {
+                      <small>{{ stop.name }} → {{ route.to }}</small>
+                    }
+                  </div>
+                  @if (loadingFare()) {
+                    <div class="fare-message">正在載入票價…</div>
+                  } @else if (fareError()) {
+                    <div class="fare-message error-message">{{ fareError() }}</div>
+                  } @else if (routeFare(); as fare) {
+                    <div class="fare-prices">
+                      <div>
+                        <small>成人</small><strong>{{ formatFare(fare.adult) }}</strong>
+                      </div>
+                      <div>
+                        <small>半價參考</small><strong>{{ formatFare(fare.half) }}</strong>
+                      </div>
+                    </div>
+                    <small class="fare-note"
+                      >半價為成人票價約一半的參考值；實際收費以營辦商為準。資料更新於
+                      {{ fare.updatedAt }}。</small
+                    >
+                  } @else {
+                    <div class="fare-message">暫無此路段的票價資料。</div>
+                  }
+                </section>
                 @if (loadingStops() || loadingArrivals()) {
                   <div class="arrival-message">正在取得官方站點與到站資料…</div>
                 } @else if (arrivalError()) {

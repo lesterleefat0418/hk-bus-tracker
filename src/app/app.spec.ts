@@ -54,13 +54,20 @@ const busData = {
     requestedStop = stop.id;
     return [{ minutes: 3, time: '10:00', destination: '平田', remark: '' }];
   },
+  getFare: async (_route: BusRoute, stop: BusStop) => ({
+    adult: stop.id === 'stop-1' ? 10 : 7.7,
+    half: stop.id === 'stop-1' ? 5 : 3.9,
+    updatedAt: '2026-07-23',
+  }),
 };
 
 describe('App', () => {
   beforeEach(async () => {
     localStorage.removeItem('busbuddy-subscriptions');
+    localStorage.removeItem('busbuddy-subscription-sync');
     localStorage.removeItem('busbuddy-drive-linked');
     localStorage.removeItem('busbuddy-last-stops');
+    localStorage.removeItem('busbuddy-stop-sync');
     requestedStop = '';
     await TestBed.configureTestingModule({
       imports: [App],
@@ -169,6 +176,44 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.drive-connect-button')?.textContent).toContain(
       '同步 Drive',
     );
+  });
+
+  it('should show adult and half fares for the selected stop in saved routes', async () => {
+    vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    const routeCard = Array.from(
+      fixture.nativeElement.querySelectorAll('.route-card') as NodeListOf<HTMLElement>,
+    ).find((card) => card.textContent?.includes('尖沙咀碼頭'));
+    routeCard?.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    (
+      fixture.nativeElement.querySelector('[aria-label="訂閱 九巴／龍運 2"]') as HTMLButtonElement
+    ).click();
+    fixture.detectChanges();
+    Array.from(fixture.nativeElement.querySelectorAll('.nav-item') as NodeListOf<HTMLButtonElement>)
+      .find((button) => button.textContent?.includes('我的巴士'))
+      ?.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.fare-prices')?.textContent).toContain('10.00');
+    expect(fixture.nativeElement.querySelector('.fare-prices')?.textContent).toContain('5.00');
+
+    const stopSelect = fixture.nativeElement.querySelector(
+      '#saved-boarding-stop',
+    ) as HTMLSelectElement;
+    stopSelect.value = 'stop-2';
+    stopSelect.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.fare-prices')?.textContent).toContain('7.70');
+    expect(fixture.nativeElement.querySelector('.fare-prices')?.textContent).toContain('3.90');
   });
 
   it('should add a route and request arrivals for the selected stop', async () => {

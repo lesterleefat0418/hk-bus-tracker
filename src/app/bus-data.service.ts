@@ -28,6 +28,34 @@ export interface BusArrival {
   remark: string;
 }
 
+export interface BusFare {
+  adult: number;
+  half: number;
+  updatedAt: string;
+}
+
+interface RouteFareVariant {
+  sequence: number;
+  lastStopSequence: number;
+  updatedAt: string;
+  fares: Record<string, number>;
+  stopNames: Record<string, string>;
+}
+
+interface RouteFareRecord {
+  company: string;
+  code: string;
+  from: string;
+  to: string;
+  fullFare: number;
+  updatedAt: string;
+  variants: RouteFareVariant[];
+}
+
+interface RouteFareSnapshot {
+  routes: RouteFareRecord[];
+}
+
 interface KmbRoute {
   route: string;
   bound: 'O' | 'I';
@@ -131,6 +159,7 @@ function minutesUntil(time: string): number | null {
 @Injectable({ providedIn: 'root' })
 export class BusDataService {
   private readonly stopNames = new Map<string, string>();
+  private fareSnapshot?: Promise<RouteFareSnapshot>;
 
   async loadRoutes(): Promise<{ routes: BusRoute[]; warnings: string[] }> {
     const sources = await Promise.allSettled([
@@ -243,6 +272,75 @@ export class BusDataService {
       .slice(0, 3);
   }
 
+  async getFare(route: BusRoute, stop: BusStop): Promise<BusFare | null> {
+    const snapshot = await this.loadFareSnapshot();
+    const companyCodes: Record<BusOperator, string[]> = {
+      KMB: ['KMB', 'LWB', 'KMB+CTB', 'LWB+CTB'],
+      CTB: ['CTB', 'KMB+CTB', 'LWB+CTB'],
+      NLB: ['NLB'],
+    };
+    const routeCode = this.normalizeFareLabel(route.code);
+    const from = this.normalizeFareLabel(route.from);
+    const to = this.normalizeFareLabel(route.to);
+    const preferredDirection = route.bound === 'O' ? 1 : 2;
+    const directionPriority = route.bound === 'O' ? [1, 2] : [2, 1];
+    let bestMatch:
+      | { variant: RouteFareVariant; fareRecord: RouteFareRecord; adult: number; score: number }
+      | undefined;
+    let ambiguous = false;
+
+    for (const candidate of snapshot.routes) {
+      if (
+        !companyCodes[route.operator].includes(candidate.company) ||
+        this.normalizeFareLabel(candidate.code) !== routeCode
+      ) {
+        continue;
+      }
+
+      for (const direction of directionPriority) {
+        const candidateFrom = this.normalizeFareLabel(
+          direction === 1 ? candidate.from : candidate.to,
+        );
+        const candidateTo = this.normalizeFareLabel(
+          direction === 1 ? candidate.to : candidate.from,
+        );
+        const fromScore = this.fareLabelMatchScore(from, candidateFrom);
+        const toScore = this.fareLabelMatchScore(to, candidateTo);
+        if (fromScore === 0 || toScore === 0 || fromScore + toScore < 4) continue;
+
+        const variant = candidate.variants.find((item) => item.sequence === direction);
+        if (!variant) continue;
+        const boardingSequence = this.findFareBoardingSequence(stop, variant);
+        if (boardingSequence === null) continue;
+        const adult = variant.fares[String(boardingSequence)];
+        if (typeof adult !== 'number' || !Number.isFinite(adult)) continue;
+
+        const stopName = variant.stopNames[String(boardingSequence)];
+        const stopScore = stopName
+          ? this.fareLabelMatchScore(
+              this.normalizeFareLabel(stop.name),
+              this.normalizeFareLabel(stopName),
+            )
+          : 0;
+        const score =
+          (fromScore + toScore) * 10 + stopScore + (direction === preferredDirection ? 1 : 0);
+        if (!bestMatch || score > bestMatch.score) {
+          bestMatch = { variant, fareRecord: candidate, adult, score };
+          ambiguous = false;
+        } else if (score === bestMatch.score && adult !== bestMatch.adult) {
+          ambiguous = true;
+        }
+      }
+    }
+
+    if (!bestMatch || ambiguous) return null;
+    return {
+      adult: bestMatch.adult,
+      half: Math.round(bestMatch.adult * 5) / 10,
+      updatedAt: bestMatch.variant.updatedAt || bestMatch.fareRecord.updatedAt,
+    };
+  }
+
   private async loadKmbRoutes(): Promise<BusRoute[]> {
     const result = await getJson<{ data: KmbRoute[] }>(`${KMB_API}/route`);
     return result.data.map((item) => ({
@@ -321,5 +419,65 @@ export class BusDataService {
     const name = result.data.name_tc;
     this.stopNames.set(key, name);
     return name;
+  }
+
+  private loadFareSnapshot(): Promise<RouteFareSnapshot> {
+    if (!this.fareSnapshot) {
+      this.fareSnapshot = this.fetchFareSnapshot().catch((error: unknown) => {
+        this.fareSnapshot = undefined;
+        throw error;
+      });
+    }
+    return this.fareSnapshot;
+  }
+
+  private async fetchFareSnapshot(): Promise<RouteFareSnapshot> {
+    const url = new URL('bus-route-fares.json', document.baseURI);
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`票價資料 API 回應 ${response.status}。`);
+    }
+    return (await response.json()) as RouteFareSnapshot;
+  }
+
+  private normalizeFareLabel(value: string): string {
+    return value
+      .normalize('NFKC')
+      .replace(/[\s()[\]{}]/g, '')
+      .toLowerCase();
+  }
+
+  private fareLabelMatchScore(first: string, second: string): number {
+    if (first === second) return 4;
+    return first.length >= 3 &&
+      second.length >= 3 &&
+      (first.includes(second) || second.includes(first))
+      ? 2
+      : 0;
+  }
+
+  private findFareBoardingSequence(stop: BusStop, variant: RouteFareVariant): number | null {
+    const stopName = this.normalizeFareLabel(stop.name);
+    const entries = Object.entries(variant.stopNames).filter(([sequence]) =>
+      Object.hasOwn(variant.fares, sequence),
+    );
+    const nameMatches = entries
+      .map(([sequence, name]) => ({
+        sequence: Number(sequence),
+        score: this.fareLabelMatchScore(stopName, this.normalizeFareLabel(name)),
+      }))
+      .filter((entry) => entry.score > 0)
+      .sort((first, second) => {
+        const scoreDifference = second.score - first.score;
+        return (
+          scoreDifference ||
+          Math.abs(first.sequence - stop.sequence) - Math.abs(second.sequence - stop.sequence)
+        );
+      });
+
+    return (
+      nameMatches[0]?.sequence ??
+      (Object.hasOwn(variant.fares, String(stop.sequence)) ? stop.sequence : null)
+    );
   }
 }

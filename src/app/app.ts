@@ -1,5 +1,5 @@
 import { Component, computed, inject, OnInit, signal } from '@angular/core';
-import { BusArrival, BusDataService, BusRoute, BusStop } from './bus-data.service';
+import { BusArrival, BusDataService, BusFare, BusRoute, BusStop } from './bus-data.service';
 import { DriveBackup, GoogleDriveService, TimestampedSubscription } from './google-drive.service';
 
 type Page = 'explore' | 'saved';
@@ -25,6 +25,7 @@ export class App implements OnInit {
   private readonly googleDrive = inject(GoogleDriveService);
   private detailRequest = 0;
   private arrivalRequest = 0;
+  private fareRequest = 0;
   private readonly lastStopByRoute = new Map<string, string>();
   private readonly subscriptionStateByRoute = new Map<string, TimestampedSubscription>();
   private readonly lastStopUpdatedAt = new Map<string, number>();
@@ -37,12 +38,15 @@ export class App implements OnInit {
   protected readonly selectedStop = signal<BusStop | null>(null);
   protected readonly routeStops = signal<BusStop[]>([]);
   protected readonly arrivals = signal<BusArrival[]>([]);
+  protected readonly routeFare = signal<BusFare | null>(null);
   protected readonly subscriptions = signal<string[]>([]);
   protected readonly loadingRoutes = signal(true);
   protected readonly loadingStops = signal(false);
   protected readonly loadingArrivals = signal(false);
+  protected readonly loadingFare = signal(false);
   protected readonly routeLoadError = signal('');
   protected readonly arrivalError = signal('');
+  protected readonly fareError = signal('');
   protected readonly apiWarning = signal('');
   protected readonly storageWarning = signal('');
   protected readonly driveConfigured = signal(false);
@@ -82,6 +86,9 @@ export class App implements OnInit {
         const firstSaved = this.subscribedRoutes()[0];
         if (firstSaved) this.selectRoute(firstSaved);
         else this.clearSelection();
+      } else {
+        const stop = this.selectedStop();
+        if (stop) void this.loadFare(current, stop, this.detailRequest);
       }
     }
   }
@@ -95,9 +102,12 @@ export class App implements OnInit {
     this.selectedStop.set(null);
     this.routeStops.set([]);
     this.arrivals.set([]);
+    this.routeFare.set(null);
     this.arrivalError.set('');
+    this.fareError.set('');
     this.arrivalUpdated.set('');
     const request = ++this.detailRequest;
+    this.fareRequest++;
     void this.loadRouteDetails(route, request);
   }
 
@@ -109,6 +119,7 @@ export class App implements OnInit {
     this.selectedStop.set(stop);
     this.saveLastStop(route.id, stop.id);
     void this.loadArrivals(route, stop, this.detailRequest);
+    if (this.page() === 'saved') void this.loadFare(route, stop, this.detailRequest);
     this.syncDriveIfConnected();
   }
 
@@ -170,6 +181,14 @@ export class App implements OnInit {
 
   protected formatMinutes(minutes: number): string {
     return minutes === 0 ? '即將到站' : `${minutes} 分鐘`;
+  }
+
+  protected formatFare(amount: number): string {
+    return new Intl.NumberFormat('zh-HK', {
+      style: 'currency',
+      currency: 'HKD',
+      minimumFractionDigits: 2,
+    }).format(amount);
   }
 
   private filterRoutes(query: string): BusRoute[] {
@@ -241,6 +260,7 @@ export class App implements OnInit {
       const lastStopId = this.lastStopByRoute.get(route.id);
       const stop = stops.find((item) => item.id === lastStopId) ?? stops[0];
       this.selectedStop.set(stop);
+      if (this.page() === 'saved') void this.loadFare(route, stop, request);
       await this.loadArrivals(route, stop, request);
     } catch (error) {
       console.error(`Unable to load stops for ${route.operator} ${route.code}.`, error);
@@ -275,6 +295,27 @@ export class App implements OnInit {
     } finally {
       if (request === this.detailRequest && arrivalRequest === this.arrivalRequest) {
         this.loadingArrivals.set(false);
+      }
+    }
+  }
+
+  private async loadFare(route: BusRoute, stop: BusStop, request: number): Promise<void> {
+    const fareRequest = ++this.fareRequest;
+    this.loadingFare.set(true);
+    this.routeFare.set(null);
+    this.fareError.set('');
+    try {
+      const fare = await this.busData.getFare(route, stop);
+      if (request !== this.detailRequest || fareRequest !== this.fareRequest) return;
+      this.routeFare.set(fare);
+    } catch (error) {
+      console.error(`Unable to load fare for ${route.operator} ${route.code}.`, error);
+      if (request === this.detailRequest && fareRequest === this.fareRequest) {
+        this.fareError.set('暫時無法載入票價資料，請稍後重試。');
+      }
+    } finally {
+      if (request === this.detailRequest && fareRequest === this.fareRequest) {
+        this.loadingFare.set(false);
       }
     }
   }
@@ -533,6 +574,7 @@ export class App implements OnInit {
     if (route && stop && this.selectedStop()?.id !== stop.id) {
       this.selectedStop.set(stop);
       void this.loadArrivals(route, stop, this.detailRequest);
+      if (this.page() === 'saved') void this.loadFare(route, stop, this.detailRequest);
     }
   }
 
@@ -585,10 +627,14 @@ export class App implements OnInit {
     this.selectedStop.set(null);
     this.routeStops.set([]);
     this.arrivals.set([]);
+    this.routeFare.set(null);
     this.arrivalError.set('');
+    this.fareError.set('');
     this.detailRequest++;
     this.arrivalRequest++;
+    this.fareRequest++;
     this.loadingStops.set(false);
     this.loadingArrivals.set(false);
+    this.loadingFare.set(false);
   }
 }

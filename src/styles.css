@@ -598,6 +598,54 @@ button {
 .saved-stop-picker select {
   flex-basis: 100px;
 }
+.fare-summary {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border-radius: 7px;
+  background: #f2f8f6;
+}
+.fare-summary-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.fare-summary-heading strong {
+  color: #53645e;
+  font-size: 10px;
+}
+.fare-summary-heading small,
+.fare-note {
+  color: #8b9b94;
+  font-size: 9px;
+}
+.fare-prices {
+  display: flex;
+  gap: 28px;
+  margin-top: 9px;
+}
+.fare-prices > div {
+  display: grid;
+  gap: 3px;
+}
+.fare-prices small {
+  color: #87958f;
+  font-size: 9px;
+}
+.fare-prices strong {
+  color: #208b72;
+  font-size: 16px;
+}
+.fare-note {
+  display: block;
+  margin-top: 8px;
+  line-height: 1.5;
+}
+.fare-message {
+  padding-top: 8px;
+  color: #8b9993;
+  font-size: 9px;
+}
 .arrival-list {
   padding: 2px 0;
 }
