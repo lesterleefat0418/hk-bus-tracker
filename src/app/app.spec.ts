@@ -1,0 +1,138 @@
+import { TestBed } from '@angular/core/testing';
+import { BusArrival, BusDataService, BusRoute, BusStop } from './bus-data.service';
+import { App } from './app';
+
+const routes: BusRoute[] = [
+  {
+    id: 'KMB:38:O:1',
+    operator: 'KMB',
+    operatorName: '九巴／龍運',
+    code: '38',
+    name: '平田',
+    from: '葵盛（東）',
+    to: '平田',
+    bound: 'O',
+    serviceType: '1',
+    color: '#3e81e6',
+  },
+  {
+    id: 'KMB:38:I:1',
+    operator: 'KMB',
+    operatorName: '九巴／龍運',
+    code: '38',
+    name: '葵盛（東）',
+    from: '平田',
+    to: '葵盛（東）',
+    bound: 'I',
+    serviceType: '1',
+    color: '#3e81e6',
+  },
+  {
+    id: 'KMB:2:O:1',
+    operator: 'KMB',
+    operatorName: '九巴／龍運',
+    code: '2',
+    name: '尖沙咀碼頭',
+    from: '中環',
+    to: '尖沙咀碼頭',
+    bound: 'O',
+    serviceType: '1',
+    color: '#3e81e6',
+  },
+];
+let requestedStop = '';
+
+const busData = {
+  loadRoutes: async () => ({ routes, warnings: [] }),
+  getStops: async (): Promise<BusStop[]> => [
+    { id: 'stop-1', name: '葵盛東巴士總站', sequence: 1 },
+    { id: 'stop-2', name: '葵盛邨', sequence: 2 },
+  ],
+  getArrivals: async (_route: BusRoute, stop: BusStop): Promise<BusArrival[]> => {
+    requestedStop = stop.id;
+    return [{ minutes: 3, time: '10:00', destination: '平田', remark: '' }];
+  },
+};
+
+describe('App', () => {
+  beforeEach(async () => {
+    localStorage.removeItem('busbuddy-subscriptions');
+    requestedStop = '';
+    await TestBed.configureTestingModule({
+      imports: [App],
+      providers: [{ provide: BusDataService, useValue: busData }],
+    }).compileComponents();
+  });
+
+  it('should load and render live route entries', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('h1')?.textContent).toContain('下一班車');
+    expect(fixture.nativeElement.querySelectorAll('.route-card').length).toBe(3);
+    expect(fixture.nativeElement.textContent).toContain('葵盛（東）');
+  });
+
+  it('should filter routes as the user types', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const input = fixture.nativeElement.querySelector('input[type="search"]') as HTMLInputElement;
+
+    input.value = '38';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelectorAll('.route-card').length).toBe(2);
+  });
+
+  it('should search by route number and alternative destination names', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const input = fixture.nativeElement.querySelector('input[type="search"]') as HTMLInputElement;
+
+    input.value = '38->平田/藍田';
+    input.dispatchEvent(new Event('input'));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelectorAll('.route-card').length).toBe(1);
+    expect(fixture.nativeElement.querySelector('.route-card')?.textContent).toContain('葵盛（東）');
+  });
+
+  it('should add a route and request arrivals for the selected stop', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const routeCard = Array.from(
+      fixture.nativeElement.querySelectorAll('.route-card') as NodeListOf<HTMLElement>,
+    ).find((card) => card.textContent?.includes('尖沙咀碼頭'));
+    routeCard?.click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const subscribeButton = fixture.nativeElement.querySelector(
+      '[aria-label="訂閱 九巴／龍運 2"]',
+    ) as HTMLButtonElement;
+
+    subscribeButton.click();
+    fixture.detectChanges();
+    expect(localStorage.getItem('busbuddy-subscriptions')).toContain('"KMB:2:O:1"');
+    expect(
+      fixture.nativeElement.querySelector('[aria-label="取消訂閱 九巴／龍運 2"]'),
+    ).toBeTruthy();
+
+    const stationSelect = fixture.nativeElement.querySelector(
+      '#boarding-stop',
+    ) as HTMLSelectElement;
+    stationSelect.value = 'stop-2';
+    stationSelect.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+
+    expect(requestedStop).toBe('stop-2');
+  });
+});

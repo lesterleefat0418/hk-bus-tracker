@@ -1,0 +1,378 @@
+<div class="app-shell">
+  <aside class="sidebar">
+    <a class="brand" href="#" (click)="setPage('explore'); $event.preventDefault()">
+      <span class="brand-mark">B</span>
+      <span class="brand-name">Bus<span>Buddy</span></span>
+    </a>
+
+    <div class="nav-label">MENU</div>
+    <nav class="navigation" aria-label="主要導覽">
+      <button class="nav-item" [class.active]="page() === 'explore'" (click)="setPage('explore')">
+        <span class="nav-icon">⌕</span>
+        <span>找巴士</span>
+      </button>
+      <button class="nav-item" [class.active]="page() === 'saved'" (click)="setPage('saved')">
+        <span class="nav-icon">▤</span>
+        <span>我的巴士</span>
+        @if (subscriptions().length) {
+          <span class="nav-count">{{ subscriptions().length }}</span>
+        }
+      </button>
+    </nav>
+
+    <div class="sidebar-bottom">
+      <div class="live-note"><span class="live-dot"></span> 香港巴士 · 出發吧</div>
+      <div class="profile">
+        <div class="avatar">你</div>
+        <div><strong>我的通勤</strong><small>日常追車中</small></div>
+        <span class="profile-more">···</span>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main-content">
+    <header class="topbar">
+      <div class="breadcrumb">
+        香港 <span>/</span> {{ page() === 'explore' ? '找巴士' : '我的巴士' }}
+      </div>
+      <div class="topbar-right">
+        <span class="today">{{ today }}</span>
+        <span class="weather"><span>☀</span> 24°</span>
+      </div>
+    </header>
+
+    <div class="page-content">
+      @if (page() === 'explore') {
+        <section class="intro">
+          <div class="eyebrow"><span class="eyebrow-line"></span> HONG KONG BUS TRACKER</div>
+          <h1>下一班車，<span>剛剛好。</span></h1>
+          <p>搜尋巴士路線，掌握到站時間，讓每次出門都更從容。</p>
+        </section>
+        @if (apiWarning()) {
+          <div class="api-warning" role="status">{{ apiWarning() }}</div>
+        }
+
+        <section class="search-panel" aria-label="搜尋巴士路線">
+          <div class="search-icon">⌕</div>
+          <input
+            type="search"
+            placeholder="輸入路線或方向，例如 38 → 平田／藍田"
+            [value]="query()"
+            (input)="updateQuery($event)"
+            aria-label="輸入巴士號碼或目的地"
+          />
+          @if (query()) {
+            <button class="clear-search" (click)="query.set('')" aria-label="清除搜尋">×</button>
+          }
+          <span class="search-hint">即時篩選</span>
+        </section>
+
+        <div class="section-heading">
+          <div>
+            <h2>{{ query() ? '搜尋結果' : '巴士路線' }}</h2>
+            <p>
+              {{
+                query()
+                  ? '找到 ' + matchingRouteCount() + ' 個方向'
+                  : '輸入路線號碼或地點，搜尋全港專營巴士'
+              }}
+            </p>
+          </div>
+          <span class="route-total">{{ routes().length }} 個方向</span>
+        </div>
+
+        <section class="route-grid">
+          @if (loadingRoutes()) {
+            <div class="route-message">正在連接巴士路線資料…</div>
+          } @else if (routeLoadError()) {
+            <div class="route-message error-message">{{ routeLoadError() }}</div>
+          } @else {
+            @for (route of matchingRoutes(); track route.id) {
+              <article
+                class="route-card"
+                [class.selected]="selectedRoute()?.id === route.id"
+                (click)="selectRoute(route)"
+              >
+                <div class="route-card-top">
+                  <span class="route-badge" [style.--route-color]="route.color">{{
+                    route.code
+                  }}</span>
+                  <span class="operator-tag">{{ route.operatorName }}</span>
+                  <button
+                    class="subscribe-button"
+                    [class.subscribed]="isSubscribed(route)"
+                    (click)="toggleSubscription(route); $event.stopPropagation()"
+                    [attr.aria-label]="
+                      isSubscribed(route)
+                        ? '取消訂閱 ' + route.operatorName + ' ' + route.code
+                        : '訂閱 ' + route.operatorName + ' ' + route.code
+                    "
+                  >
+                    {{ isSubscribed(route) ? '✓ 已訂閱' : '+ 訂閱' }}
+                  </button>
+                </div>
+                <h3>{{ route.name }}</h3>
+                <div class="route-direction">{{ route.from }} <span>→</span> {{ route.to }}</div>
+                <div class="route-card-bottom">
+                  <span
+                    >{{ route.operatorName }} <i class="tiny-clock"></i>
+                    {{ route.bound === 'O' ? '去程' : '回程' }}</span
+                  >
+                  <span class="detail-link">查看到站 <b>↗</b></span>
+                </div>
+              </article>
+            } @empty {
+              <div class="empty-search">
+                <span class="empty-search-icon">⌕</span>
+                <strong>找不到這條路線</strong>
+                <p>試試其他路線號碼或地點，例如「葵盛」</p>
+              </div>
+            }
+            @if (matchingRouteCount() > matchingRoutes().length) {
+              <div class="route-message">
+                顯示前 {{ matchingRoutes().length }} 個結果，請輸入更完整的路線號碼或地點縮小範圍。
+              </div>
+            }
+          }
+        </section>
+
+        @if (selectedRoute(); as route) {
+          <section class="arrival-panel">
+            <div class="arrival-heading">
+              <div>
+                <div class="eyebrow">
+                  <span class="live-dot"></span> {{ route.operatorName }} · 即時到站
+                </div>
+                <h2>
+                  <span class="route-badge small" [style.--route-color]="route.color">{{
+                    route.code
+                  }}</span>
+                  {{ route.name }}
+                </h2>
+                <p>
+                  {{ route.from }} → {{ route.to }} <span class="direction-separator">·</span>
+                  {{ route.bound === 'O' ? '去程' : '回程' }}
+                </p>
+              </div>
+              <button
+                class="subscribe-button prominent"
+                (click)="refreshArrivals()"
+                [disabled]="loadingArrivals()"
+              >
+                {{ loadingArrivals() ? '更新中…' : '↻ 更新' }}
+              </button>
+            </div>
+            <div class="stop-picker">
+              <label for="boarding-stop">選擇上車站</label>
+              <select
+                id="boarding-stop"
+                [value]="selectedStop()?.id ?? ''"
+                (change)="selectStop($event)"
+                [disabled]="loadingStops() || !routeStops().length"
+              >
+                @if (loadingStops()) {
+                  <option value="">正在載入站點…</option>
+                } @else {
+                  @for (stop of routeStops(); track stop.id) {
+                    <option [value]="stop.id">{{ stop.sequence }}. {{ stop.name }}</option>
+                  }
+                }
+              </select>
+              <button
+                class="subscribe-button"
+                [class.subscribed]="isSubscribed(route)"
+                (click)="toggleSubscription(route)"
+              >
+                {{ isSubscribed(route) ? '✓ 已訂閱' : '+ 訂閱路線' }}
+              </button>
+            </div>
+            @if (loadingStops() || loadingArrivals()) {
+              <div class="arrival-message">正在取得官方站點與到站資料…</div>
+            } @else if (arrivalError()) {
+              <div class="arrival-message error-message">{{ arrivalError() }}</div>
+            } @else if (arrivals().length) {
+              <div class="arrival-list">
+                @for (arrival of arrivals(); track arrival.time + arrival.destination) {
+                  <div class="arrival-row">
+                    <div class="arrival-time">{{ arrival.time }}</div>
+                    <div class="arrival-track">
+                      <span class="track-dot" [class.near]="arrival.minutes <= 3"></span>
+                    </div>
+                    <div class="arrival-copy">
+                      <strong>{{ formatMinutes(arrival.minutes) }}</strong><span
+                        >{{ arrival.destination
+                        }}{{ arrival.remark ? ' · ' + arrival.remark : '' }}</span
+                      >
+                    </div>
+                    <span class="arrival-status" [class.soon]="arrival.minutes <= 3">{{
+                      arrival.minutes <= 3 ? '快到了' : '預計'
+                    }}</span>
+                  </div>
+                }
+              </div>
+            } @else {
+              <div class="arrival-message">此站暫時沒有即將到站的班次。</div>
+            }
+            <div class="demo-disclaimer">
+              資料來自政府及巴士公司公開 API，預計時間仍可能受交通狀況影響。{{
+                arrivalUpdated() ? ' 最近更新 ' + arrivalUpdated() : ''
+              }}
+            </div>
+          </section>
+        }
+      } @else {
+        <section class="intro saved-intro">
+          <div class="eyebrow"><span class="eyebrow-line"></span> YOUR DAILY ROUTES</div>
+          <h1>我的<span>巴士。</span></h1>
+          <p>常搭路線都在這裡，點一下就知道還要等多久。</p>
+        </section>
+
+        <div class="saved-layout">
+          <section class="saved-list-panel">
+            <div class="saved-panel-heading">
+              <div>
+                <h2>已訂閱路線</h2>
+                <p>{{ subscribedRoutes().length }} 條常用路線</p>
+              </div>
+              <button class="add-route-link" (click)="setPage('explore')">＋ 找更多</button>
+            </div>
+            @for (route of subscribedRoutes(); track route.id) {
+              <button
+                class="saved-route"
+                [class.active]="selectedRoute()?.id === route.id"
+                (click)="selectRoute(route)"
+              >
+                <span class="route-badge" [style.--route-color]="route.color">{{
+                  route.code
+                }}</span>
+                <span class="saved-route-info"
+                  ><strong>{{ route.operatorName }} · {{ route.name }}</strong
+                  ><small>{{ route.from }} → {{ route.to }}</small></span
+                >
+                <span class="saved-eta">
+                  @if (selectedRoute()?.id === route.id && arrivals().length) {
+                    <strong>{{ formatMinutes(arrivals()[0].minutes) }}</strong><small>下一班</small>
+                  } @else {
+                    <strong>查看班次</strong><small>選擇路線</small>
+                  }
+                </span>
+                <span class="saved-chevron">›</span>
+              </button>
+            } @empty {
+              <div class="empty-saved">
+                <div class="empty-icon">▤</div>
+                <strong>還沒有訂閱路線</strong>
+                <p>到「找巴士」搜尋常搭路線，加入我的巴士吧。</p>
+                <button class="primary-button" (click)="setPage('explore')">
+                  搜尋巴士路線 <span>→</span>
+                </button>
+              </div>
+            }
+          </section>
+
+          <section class="saved-detail">
+            @if (selectedRoute(); as route) {
+              <div class="detail-card">
+                <div class="detail-card-heading">
+                  <div>
+                    <div class="eyebrow">
+                      <span class="live-dot"></span> {{ route.operatorName }} · 即時到站
+                    </div>
+                    <h2>
+                      <span class="route-badge small" [style.--route-color]="route.color">{{
+                        route.code
+                      }}</span>
+                      {{ route.name }}
+                    </h2>
+                    <p>
+                      {{ route.from }} → {{ route.to }} ·
+                      {{ route.bound === 'O' ? '去程' : '回程' }}
+                    </p>
+                  </div>
+                  <button
+                    class="remove-button"
+                    (click)="toggleSubscription(route)"
+                    title="取消訂閱"
+                    aria-label="取消訂閱 {{ route.operatorName }} {{ route.code }}"
+                  >
+                    ×
+                  </button>
+                </div>
+                <div class="stop-picker saved-stop-picker">
+                  <label for="saved-boarding-stop">上車站</label>
+                  <select
+                    id="saved-boarding-stop"
+                    [value]="selectedStop()?.id ?? ''"
+                    (change)="selectStop($event)"
+                    [disabled]="loadingStops() || !routeStops().length"
+                  >
+                    @if (loadingStops()) {
+                      <option value="">正在載入站點…</option>
+                    } @else {
+                      @for (stop of routeStops(); track stop.id) {
+                        <option [value]="stop.id">{{ stop.sequence }}. {{ stop.name }}</option>
+                      }
+                    }
+                  </select>
+                  <button
+                    class="subscribe-button"
+                    (click)="refreshArrivals()"
+                    [disabled]="loadingArrivals()"
+                  >
+                    {{ loadingArrivals() ? '更新中…' : '↻ 更新' }}
+                  </button>
+                </div>
+                @if (loadingStops() || loadingArrivals()) {
+                  <div class="arrival-message">正在取得官方站點與到站資料…</div>
+                } @else if (arrivalError()) {
+                  <div class="arrival-message error-message">{{ arrivalError() }}</div>
+                } @else if (arrivals().length) {
+                  <div class="upcoming-title">
+                    接下來的班次 <span>未來 {{ arrivals().length }} 班</span>
+                  </div>
+                  <div class="upcoming-list">
+                    @for (
+                      arrival of arrivals();
+                      track arrival.time + arrival.destination;
+                      let i = $index
+                    ) {
+                      <div class="upcoming-row">
+                        <span class="upcoming-index">{{ i + 1 }}</span>
+                        <span class="upcoming-time">{{ arrival.time }}</span>
+                        <span class="upcoming-bar"
+                          ><i [style.width.%]="arrival.minutes === 0 ? 8 : 80 - i * 18"></i
+                        ></span>
+                        <strong>{{ formatMinutes(arrival.minutes) }}</strong>
+                      </div>
+                    }
+                  </div>
+                } @else {
+                  <div class="arrival-message">此站暫時沒有即將到站的班次。</div>
+                }
+                <div class="detail-footnote">
+                  即時班次資料來自公開 API，仍可能受交通狀況影響。{{
+                    arrivalUpdated() ? ' 更新時間 ' + arrivalUpdated() : ''
+                  }}
+                </div>
+              </div>
+            } @else {
+              <div class="detail-placeholder">
+                <div class="placeholder-art">🚌</div>
+                <strong>選擇一條路線</strong>
+                <p>點選左邊的巴士，就能查看接下來的班次。</p>
+              </div>
+            }
+          </section>
+        </div>
+      }
+
+      <footer class="page-footer">
+        <span>BusBuddy <b>·</b> 陪你準時出發</span>
+        <span>資料來源：九巴／龍運、城巴、嶼巴公開 API</span>
+      </footer>
+      @if (storageWarning()) {
+        <div class="storage-warning" role="status">{{ storageWarning() }}</div>
+      }
+    </div>
+  </main>
+</div>
