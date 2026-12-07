@@ -43,10 +43,22 @@
             (click)="syncGoogleDrive()"
             [disabled]="!driveConfigured() || driveBusy()"
             [title]="
-              driveConfigured() ? '使用目前裝置選擇的 Google 帳戶同步' : '尚未設定 OAuth Client ID'
+              !driveConfigured()
+                ? '尚未設定 OAuth Client ID'
+                : driveLinked()
+                  ? '重新授權目前的 Google Drive 連線'
+                  : '使用目前裝置選擇的 Google 帳戶同步'
             "
           >
-            {{ driveBusy() ? '同步中…' : driveConnected() ? '↻ 同步 Drive' : '連接 Drive' }}
+            {{
+              driveBusy()
+                ? '同步中…'
+                : driveConnected()
+                  ? '↻ 同步 Drive'
+                  : driveLinked()
+                    ? '重新連接 Drive'
+                    : '連接 Drive'
+            }}
           </button>
           @if (driveConnected()) {
             <button

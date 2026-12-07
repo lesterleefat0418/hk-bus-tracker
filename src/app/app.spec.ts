@@ -59,6 +59,7 @@ const busData = {
 describe('App', () => {
   beforeEach(async () => {
     localStorage.removeItem('busbuddy-subscriptions');
+    localStorage.removeItem('busbuddy-drive-linked');
     localStorage.removeItem('busbuddy-last-stops');
     requestedStop = '';
     await TestBed.configureTestingModule({
@@ -132,6 +133,42 @@ describe('App', () => {
 
     expect(scrollTo).toHaveBeenCalledWith(0, 0);
     scrollTo.mockRestore();
+  });
+
+  it('should remember a previous Drive connection and request reconnection after reload', async () => {
+    localStorage.setItem('busbuddy-drive-linked', 'true');
+    vi.spyOn(TestBed.inject(GoogleDriveService), 'initialize').mockResolvedValue(true);
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.drive-status')?.textContent).toContain(
+      '此裝置曾連接 Drive',
+    );
+    expect(fixture.nativeElement.querySelector('.drive-connect-button')?.textContent).toContain(
+      '重新連接 Drive',
+    );
+    expect(fixture.nativeElement.querySelector('.drive-switch-button')).toBeNull();
+  });
+
+  it('should remember the Drive link after a successful sync', async () => {
+    vi.spyOn(TestBed.inject(GoogleDriveService), 'initialize').mockResolvedValue(true);
+
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    (fixture.nativeElement.querySelector('.drive-connect-button') as HTMLButtonElement).click();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(localStorage.getItem('busbuddy-drive-linked')).toBe('true');
+    expect(fixture.nativeElement.querySelector('.drive-connect-button')?.textContent).toContain(
+      '同步 Drive',
+    );
   });
 
   it('should add a route and request arrivals for the selected stop', async () => {

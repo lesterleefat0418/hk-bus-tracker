@@ -6,6 +6,7 @@ type Page = 'explore' | 'saved';
 
 const STORAGE_KEY = 'busbuddy-subscriptions';
 const SUBSCRIPTION_SYNC_KEY = 'busbuddy-subscription-sync';
+const DRIVE_LINKED_KEY = 'busbuddy-drive-linked';
 const STOP_STORAGE_KEY = 'busbuddy-last-stops';
 const STOP_SYNC_KEY = 'busbuddy-stop-sync';
 const DEFAULT_ROUTE_CODES = ['970X', '968'];
@@ -47,6 +48,7 @@ export class App implements OnInit {
   protected readonly driveConfigured = signal(false);
   protected readonly driveBusy = signal(false);
   protected readonly driveConnected = signal(false);
+  protected readonly driveLinked = signal(false);
   protected readonly driveStatus = signal('正在載入 Google Drive 設定…');
   protected readonly arrivalUpdated = signal('');
   protected readonly today = new Intl.DateTimeFormat('zh-HK', {
@@ -147,6 +149,8 @@ export class App implements OnInit {
       const backup = await this.googleDrive.connectAndSync(this.createDriveBackup());
       this.applyDriveBackup(backup);
       this.driveConnected.set(true);
+      this.driveLinked.set(true);
+      this.saveDriveLinked(true);
       this.driveStatus.set('已同步至目前授權的 Google 帳戶');
     } catch (error) {
       console.error('Google Drive sync failed.', error);
@@ -159,6 +163,8 @@ export class App implements OnInit {
   protected switchGoogleAccount(): void {
     this.googleDrive.disconnect();
     this.driveConnected.set(false);
+    this.driveLinked.set(false);
+    this.saveDriveLinked(false);
     this.driveStatus.set('已中斷；再次連接時可選擇 Google 帳戶');
   }
 
@@ -454,10 +460,17 @@ export class App implements OnInit {
   }
 
   private async initializeGoogleDrive(): Promise<void> {
+    this.driveLinked.set(this.readDriveLinked());
     try {
       const configured = await this.googleDrive.initialize();
       this.driveConfigured.set(configured);
-      this.driveStatus.set(configured ? '尚未連接 Google Drive' : '未設定 Google OAuth Client ID');
+      this.driveStatus.set(
+        configured
+          ? this.driveLinked()
+            ? '此裝置曾連接 Drive；請重新連接以同步'
+            : '尚未連接 Google Drive'
+          : '未設定 Google OAuth Client ID',
+      );
     } catch (error) {
       console.error('Unable to initialize Google Drive.', error);
       this.driveStatus.set('無法載入 Google Drive 設定');
@@ -545,6 +558,26 @@ export class App implements OnInit {
   private changeDriveOperationCount(change: number): void {
     this.pendingDriveOperations += change;
     this.driveBusy.set(this.pendingDriveOperations > 0);
+  }
+
+  private readDriveLinked(): boolean {
+    try {
+      return localStorage.getItem(DRIVE_LINKED_KEY) === 'true';
+    } catch (error) {
+      console.error('Unable to load Google Drive link state.', error);
+      this.storageWarning.set('無法讀取 Drive 連接記錄；請重新連接以同步。');
+      return false;
+    }
+  }
+
+  private saveDriveLinked(linked: boolean): void {
+    try {
+      if (linked) localStorage.setItem(DRIVE_LINKED_KEY, 'true');
+      else localStorage.removeItem(DRIVE_LINKED_KEY);
+    } catch (error) {
+      console.error('Unable to save Google Drive link state.', error);
+      this.storageWarning.set('無法記錄 Drive 連接狀態；重新載入後可能需要再次連接。');
+    }
   }
 
   private clearSelection(): void {
