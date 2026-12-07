@@ -36,6 +36,28 @@
         香港 <span>/</span> {{ page() === 'explore' ? '找巴士' : '我的巴士' }}
       </div>
       <div class="topbar-right">
+        <div class="drive-controls">
+          <span class="drive-status" role="status">{{ driveStatus() }}</span>
+          <button
+            class="drive-connect-button"
+            (click)="syncGoogleDrive()"
+            [disabled]="!driveConfigured() || driveBusy()"
+            [title]="
+              driveConfigured() ? '使用目前裝置選擇的 Google 帳戶同步' : '尚未設定 OAuth Client ID'
+            "
+          >
+            {{ driveBusy() ? '同步中…' : driveConnected() ? '↻ 同步 Drive' : '連接 Drive' }}
+          </button>
+          @if (driveConnected()) {
+            <button
+              class="drive-switch-button"
+              (click)="switchGoogleAccount()"
+              [disabled]="driveBusy()"
+            >
+              切換帳戶
+            </button>
+          }
+        </div>
         <span class="today">{{ today }}</span>
         <span class="weather"><span>☀</span> 24°</span>
       </div>

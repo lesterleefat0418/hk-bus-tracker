@@ -1,11 +1,18 @@
 import { Component, computed, inject, OnInit, signal } from '@angular/core';
 import { BusArrival, BusDataService, BusRoute, BusStop } from './bus-data.service';
+import { DriveBackup, GoogleDriveService, TimestampedSubscription } from './google-drive.service';
 
 type Page = 'explore' | 'saved';
 
 const STORAGE_KEY = 'busbuddy-subscriptions';
+const SUBSCRIPTION_SYNC_KEY = 'busbuddy-subscription-sync';
 const STOP_STORAGE_KEY = 'busbuddy-last-stops';
+const STOP_SYNC_KEY = 'busbuddy-stop-sync';
 const DEFAULT_ROUTE_CODES = ['970X', '968'];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
 
 @Component({
   selector: 'app-root',
@@ -14,9 +21,13 @@ const DEFAULT_ROUTE_CODES = ['970X', '968'];
 })
 export class App implements OnInit {
   private readonly busData = inject(BusDataService);
+  private readonly googleDrive = inject(GoogleDriveService);
   private detailRequest = 0;
   private arrivalRequest = 0;
   private readonly lastStopByRoute = new Map<string, string>();
+  private readonly subscriptionStateByRoute = new Map<string, TimestampedSubscription>();
+  private readonly lastStopUpdatedAt = new Map<string, number>();
+  private pendingDriveOperations = 0;
 
   protected readonly routes = signal<BusRoute[]>([]);
   protected readonly page = signal<Page>('explore');
@@ -33,6 +44,10 @@ export class App implements OnInit {
   protected readonly arrivalError = signal('');
   protected readonly apiWarning = signal('');
   protected readonly storageWarning = signal('');
+  protected readonly driveConfigured = signal(false);
+  protected readonly driveBusy = signal(false);
+  protected readonly driveConnected = signal(false);
+  protected readonly driveStatus = signal('正在載入 Google Drive 設定…');
   protected readonly arrivalUpdated = signal('');
   protected readonly today = new Intl.DateTimeFormat('zh-HK', {
     month: 'long',
@@ -52,6 +67,7 @@ export class App implements OnInit {
   );
 
   async ngOnInit(): Promise<void> {
+    void this.initializeGoogleDrive();
     await this.loadRoutes();
   }
 
@@ -90,6 +106,7 @@ export class App implements OnInit {
     this.selectedStop.set(stop);
     this.saveLastStop(route.id, stop.id);
     void this.loadArrivals(route, stop, this.detailRequest);
+    this.syncDriveIfConnected();
   }
 
   protected refreshArrivals(): void {
@@ -104,22 +121,44 @@ export class App implements OnInit {
 
   protected toggleSubscription(route: BusRoute): void {
     const current = this.subscriptions();
-    const next = current.includes(route.id)
-      ? current.filter((id) => id !== route.id)
-      : [...current, route.id];
+    const isSubscribed = current.includes(route.id);
+    const next = isSubscribed ? current.filter((id) => id !== route.id) : [...current, route.id];
     this.subscriptions.set(next);
     this.storageWarning.set('');
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch (error) {
-      console.error('Unable to save bus subscriptions to local storage.', error);
-      this.storageWarning.set('無法儲存訂閱；請檢查瀏覽器的本機儲存設定。');
-    }
+    this.subscriptionStateByRoute.set(route.id, {
+      subscribed: !isSubscribed,
+      updatedAt: Date.now(),
+    });
+    this.saveSubscriptions(next);
     if (!next.includes(this.selectedRoute()?.id ?? '') && this.page() === 'saved') {
       const firstSaved = this.subscribedRoutes()[0];
       if (firstSaved) this.selectRoute(firstSaved);
       else this.clearSelection();
     }
+    this.syncDriveIfConnected();
+  }
+
+  protected async syncGoogleDrive(): Promise<void> {
+    if (!this.driveConfigured() || this.driveBusy()) return;
+    this.changeDriveOperationCount(1);
+    this.driveStatus.set('正在連接並同步 Google Drive…');
+    try {
+      const backup = await this.googleDrive.connectAndSync(this.createDriveBackup());
+      this.applyDriveBackup(backup);
+      this.driveConnected.set(true);
+      this.driveStatus.set('已同步至目前授權的 Google 帳戶');
+    } catch (error) {
+      console.error('Google Drive sync failed.', error);
+      this.driveStatus.set(`同步失敗：${error instanceof Error ? error.message : '請稍後再試。'}`);
+    } finally {
+      this.changeDriveOperationCount(-1);
+    }
+  }
+
+  protected switchGoogleAccount(): void {
+    this.googleDrive.disconnect();
+    this.driveConnected.set(false);
+    this.driveStatus.set('已中斷；再次連接時可選擇 Google 帳戶');
   }
 
   protected formatMinutes(minutes: number): string {
@@ -166,7 +205,9 @@ export class App implements OnInit {
         result.warnings.length ? `${result.warnings.join('、')}，其餘路線仍可查詢。` : '',
       );
       this.subscriptions.set(this.readSubscriptions(result.routes));
+      this.readSubscriptionSyncState();
       this.readLastStops();
+      this.readStopSyncState();
       const preferred =
         result.routes.find(
           (route) => route.operator === 'KMB' && route.code === '38' && route.bound === 'O',
@@ -248,19 +289,7 @@ export class App implements OnInit {
       if (!Array.isArray(parsed) || !parsed.every((item) => typeof item === 'string')) {
         throw new TypeError('Stored bus subscriptions must be an array of route IDs.');
       }
-      return [
-        ...new Set(
-          parsed.flatMap((id: string) => {
-            const exactRoute = routes.find((route) => route.id === id);
-            if (exactRoute) return [exactRoute.id];
-            if (id.includes(':')) return [id];
-            return routes
-              .filter((route) => route.code === id && route.bound === 'O')
-              .slice(0, 1)
-              .map((route) => route.id);
-          }),
-        ),
-      ];
+      return this.normalizeSubscriptionIds(parsed, routes);
     } catch (error) {
       console.error('Unable to load bus subscriptions from local storage.', error);
       this.storageWarning.set('無法讀取已儲存的訂閱；目前使用預設路線。');
@@ -272,6 +301,80 @@ export class App implements OnInit {
             DEFAULT_ROUTE_CODES.includes(route.code),
         )
         .map((route) => route.id);
+    }
+  }
+
+  private normalizeSubscriptionIds(ids: string[], routes: BusRoute[]): string[] {
+    return [
+      ...new Set(
+        ids.flatMap((id) => {
+          const exactRoute = routes.find((route) => route.id === id);
+          if (exactRoute) return [exactRoute.id];
+          if (id.includes(':')) return [id];
+          return routes
+            .filter((route) => route.code === id && route.bound === 'O')
+            .slice(0, 1)
+            .map((route) => route.id);
+        }),
+      ),
+    ];
+  }
+
+  private readSubscriptionSyncState(): void {
+    this.subscriptionStateByRoute.clear();
+    try {
+      const stored = localStorage.getItem(SUBSCRIPTION_SYNC_KEY);
+      if (stored !== null) {
+        const parsed: unknown = JSON.parse(stored);
+        if (!isRecord(parsed)) throw new TypeError('Subscription sync state must be an object.');
+        for (const [routeId, value] of Object.entries(parsed)) {
+          if (
+            routeId.length === 0 ||
+            !isRecord(value) ||
+            typeof value['subscribed'] !== 'boolean' ||
+            typeof value['updatedAt'] !== 'number' ||
+            !Number.isFinite(value['updatedAt'])
+          ) {
+            throw new TypeError('Subscription sync state contains an invalid entry.');
+          }
+          this.subscriptionStateByRoute.set(routeId, {
+            subscribed: value['subscribed'],
+            updatedAt: value['updatedAt'],
+          });
+        }
+      }
+
+      const ids = new Set(this.subscriptions());
+      for (const [routeId, state] of this.subscriptionStateByRoute) {
+        if (state.subscribed) ids.add(routeId);
+        else ids.delete(routeId);
+      }
+      for (const routeId of ids) {
+        if (!this.subscriptionStateByRoute.has(routeId)) {
+          this.subscriptionStateByRoute.set(routeId, { subscribed: true, updatedAt: 0 });
+        }
+      }
+      this.subscriptions.set(this.normalizeSubscriptionIds([...ids], this.routes()));
+    } catch (error) {
+      console.error('Unable to load subscription sync state.', error);
+      this.subscriptionStateByRoute.clear();
+      for (const routeId of this.subscriptions()) {
+        this.subscriptionStateByRoute.set(routeId, { subscribed: true, updatedAt: 0 });
+      }
+      this.storageWarning.set('無法讀取訂閱同步資料；仍可使用目前已儲存的訂閱。');
+    }
+  }
+
+  private saveSubscriptions(ids: string[]): void {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(ids));
+      localStorage.setItem(
+        SUBSCRIPTION_SYNC_KEY,
+        JSON.stringify(Object.fromEntries(this.subscriptionStateByRoute)),
+      );
+    } catch (error) {
+      console.error('Unable to save bus subscriptions to local storage.', error);
+      this.storageWarning.set('無法儲存訂閱；請檢查瀏覽器的本機儲存設定。');
     }
   }
 
@@ -301,14 +404,146 @@ export class App implements OnInit {
 
   private saveLastStop(routeId: string, stopId: string): void {
     this.lastStopByRoute.set(routeId, stopId);
+    this.lastStopUpdatedAt.set(routeId, Date.now());
     this.storageWarning.set('');
     try {
-      const stored = Object.fromEntries(this.lastStopByRoute);
-      localStorage.setItem(STOP_STORAGE_KEY, JSON.stringify(stored));
+      localStorage.setItem(
+        STOP_STORAGE_KEY,
+        JSON.stringify(Object.fromEntries(this.lastStopByRoute)),
+      );
+      localStorage.setItem(
+        STOP_SYNC_KEY,
+        JSON.stringify(Object.fromEntries(this.lastStopUpdatedAt)),
+      );
     } catch (error) {
       console.error('Unable to save selected bus stops to local storage.', error);
       this.storageWarning.set('無法儲存上車站；請檢查瀏覽器的本機儲存設定。');
     }
+  }
+
+  private readStopSyncState(): void {
+    this.lastStopUpdatedAt.clear();
+    try {
+      const stored = localStorage.getItem(STOP_SYNC_KEY);
+      if (stored !== null) {
+        const parsed: unknown = JSON.parse(stored);
+        if (!isRecord(parsed)) throw new TypeError('Stop sync state must be an object.');
+        for (const [routeId, updatedAt] of Object.entries(parsed)) {
+          if (
+            routeId.length === 0 ||
+            typeof updatedAt !== 'number' ||
+            !Number.isFinite(updatedAt)
+          ) {
+            throw new TypeError('Stop sync state contains an invalid entry.');
+          }
+          this.lastStopUpdatedAt.set(routeId, updatedAt);
+        }
+      }
+      for (const routeId of this.lastStopByRoute.keys()) {
+        if (!this.lastStopUpdatedAt.has(routeId)) this.lastStopUpdatedAt.set(routeId, 0);
+      }
+    } catch (error) {
+      console.error('Unable to load stop sync state.', error);
+      this.lastStopUpdatedAt.clear();
+      for (const routeId of this.lastStopByRoute.keys()) {
+        this.lastStopUpdatedAt.set(routeId, 0);
+      }
+      this.storageWarning.set('無法讀取上車站同步資料；仍可使用本機記錄。');
+    }
+  }
+
+  private async initializeGoogleDrive(): Promise<void> {
+    try {
+      const configured = await this.googleDrive.initialize();
+      this.driveConfigured.set(configured);
+      this.driveStatus.set(configured ? '尚未連接 Google Drive' : '未設定 Google OAuth Client ID');
+    } catch (error) {
+      console.error('Unable to initialize Google Drive.', error);
+      this.driveStatus.set('無法載入 Google Drive 設定');
+    }
+  }
+
+  private createDriveBackup(): DriveBackup {
+    const subscriptions: DriveBackup['subscriptions'] = Object.fromEntries(
+      this.subscriptionStateByRoute,
+    );
+    for (const routeId of this.subscriptions()) {
+      if (!subscriptions[routeId]) {
+        subscriptions[routeId] = { subscribed: true, updatedAt: 0 };
+      }
+    }
+    const lastStops: DriveBackup['lastStops'] = {};
+    for (const [routeId, stopId] of this.lastStopByRoute) {
+      lastStops[routeId] = {
+        stopId,
+        updatedAt: this.lastStopUpdatedAt.get(routeId) ?? 0,
+      };
+    }
+    return { version: 1, subscriptions, lastStops };
+  }
+
+  private applyDriveBackup(backup: DriveBackup): void {
+    this.subscriptionStateByRoute.clear();
+    for (const [routeId, value] of Object.entries(backup.subscriptions)) {
+      this.subscriptionStateByRoute.set(routeId, value);
+    }
+    const subscribedIds = Object.entries(backup.subscriptions)
+      .filter(([, value]) => value.subscribed)
+      .map(([routeId]) => routeId);
+    this.subscriptions.set(this.normalizeSubscriptionIds(subscribedIds, this.routes()));
+
+    this.lastStopByRoute.clear();
+    this.lastStopUpdatedAt.clear();
+    for (const [routeId, value] of Object.entries(backup.lastStops)) {
+      this.lastStopByRoute.set(routeId, value.stopId);
+      this.lastStopUpdatedAt.set(routeId, value.updatedAt);
+    }
+    this.saveSubscriptions(this.subscriptions());
+    try {
+      localStorage.setItem(
+        STOP_STORAGE_KEY,
+        JSON.stringify(Object.fromEntries(this.lastStopByRoute)),
+      );
+      localStorage.setItem(
+        STOP_SYNC_KEY,
+        JSON.stringify(Object.fromEntries(this.lastStopUpdatedAt)),
+      );
+    } catch (error) {
+      console.error('Unable to save synchronized bus stops to local storage.', error);
+      this.storageWarning.set('Drive 已同步，但無法儲存本機站點；請檢查瀏覽器儲存設定。');
+    }
+
+    const route = this.selectedRoute();
+    const stopId = route ? this.lastStopByRoute.get(route.id) : undefined;
+    const stop = this.routeStops().find((item) => item.id === stopId);
+    if (route && stop && this.selectedStop()?.id !== stop.id) {
+      this.selectedStop.set(stop);
+      void this.loadArrivals(route, stop, this.detailRequest);
+    }
+  }
+
+  private syncDriveIfConnected(): void {
+    if (!this.driveConnected()) return;
+    const backup = this.createDriveBackup();
+    this.changeDriveOperationCount(1);
+    void this.googleDrive
+      .syncWithCurrentToken(backup)
+      .then((merged) => {
+        this.applyDriveBackup(merged);
+        this.driveStatus.set('已同步至目前授權的 Google 帳戶');
+      })
+      .catch((error: unknown) => {
+        console.error('Google Drive background sync failed.', error);
+        this.driveStatus.set(
+          `本機已儲存；Drive 同步失敗：${error instanceof Error ? error.message : '請重新同步。'}`,
+        );
+      })
+      .finally(() => this.changeDriveOperationCount(-1));
+  }
+
+  private changeDriveOperationCount(change: number): void {
+    this.pendingDriveOperations += change;
+    this.driveBusy.set(this.pendingDriveOperations > 0);
   }
 
   private clearSelection(): void {

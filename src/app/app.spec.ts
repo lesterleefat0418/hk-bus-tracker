@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { BusArrival, BusDataService, BusRoute, BusStop } from './bus-data.service';
+import { GoogleDriveService } from './google-drive.service';
 import { App } from './app';
 
 const routes: BusRoute[] = [
@@ -61,7 +62,18 @@ describe('App', () => {
     requestedStop = '';
     await TestBed.configureTestingModule({
       imports: [App],
-      providers: [{ provide: BusDataService, useValue: busData }],
+      providers: [
+        { provide: BusDataService, useValue: busData },
+        {
+          provide: GoogleDriveService,
+          useValue: {
+            initialize: async () => false,
+            connectAndSync: async (backup: unknown) => backup,
+            syncWithCurrentToken: async (backup: unknown) => backup,
+            disconnect: () => undefined,
+          },
+        },
+      ],
     }).compileComponents();
   });
 
