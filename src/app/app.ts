@@ -2,6 +2,7 @@ import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angula
 import { BusArrival, BusDataService, BusFare, BusRoute, BusStop } from './bus-data.service';
 import { DriveBackup, GoogleDriveService, TimestampedSubscription } from './google-drive.service';
 import { CurrentWeather, WeatherService } from './weather.service';
+import { RouteMapComponent } from './route-map.component';
 
 type Page = 'explore' | 'saved';
 
@@ -21,6 +22,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   selector: 'app-root',
   templateUrl: './app.html',
   styleUrl: './app.css',
+  imports: [RouteMapComponent],
 })
 export class App implements OnInit {
   private readonly busData = inject(BusDataService);

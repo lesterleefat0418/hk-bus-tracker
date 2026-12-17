@@ -19,6 +19,8 @@ export interface BusStop {
   id: string;
   name: string;
   sequence: number;
+  latitude?: number;
+  longitude?: number;
 }
 
 export interface BusArrival {
@@ -89,17 +91,25 @@ interface CtbRouteStop {
 interface KmbStop {
   stop: string;
   name_tc: string;
+  lat: string;
+  long: string;
 }
 
 interface CtbStop {
   stop: string;
   name_tc: string;
+  lat: string;
+  long: string;
 }
 
 interface NlbStop {
   stopId: number;
   stopName_c: string;
+  latitude: string;
+  longitude: string;
 }
+
+type StopCoordinates = Pick<BusStop, 'latitude' | 'longitude'>;
 
 interface EtaRecord {
   eta?: string | null;
@@ -149,6 +159,30 @@ async function mapWithLimit<T, R>(
   return results;
 }
 
+function parseStopCoordinates(latitude: unknown, longitude: unknown): StopCoordinates {
+  if (
+    (typeof latitude !== 'number' && typeof latitude !== 'string') ||
+    (typeof longitude !== 'number' && typeof longitude !== 'string') ||
+    latitude === '' ||
+    longitude === ''
+  ) {
+    return {};
+  }
+  const parsedLatitude = Number(latitude);
+  const parsedLongitude = Number(longitude);
+  if (
+    !Number.isFinite(parsedLatitude) ||
+    !Number.isFinite(parsedLongitude) ||
+    parsedLatitude < -90 ||
+    parsedLatitude > 90 ||
+    parsedLongitude < -180 ||
+    parsedLongitude > 180
+  ) {
+    return {};
+  }
+  return { latitude: parsedLatitude, longitude: parsedLongitude };
+}
+
 function minutesUntil(time: string): number | null {
   const normalized = time.includes('T') ? time : `${time.replace(' ', 'T')}+08:00`;
   const timestamp = new Date(normalized).getTime();
@@ -159,6 +193,7 @@ function minutesUntil(time: string): number | null {
 @Injectable({ providedIn: 'root' })
 export class BusDataService {
   private readonly stopNames = new Map<string, string>();
+  private readonly stopCoordinates = new Map<string, StopCoordinates>();
   private fareSnapshot?: Promise<RouteFareSnapshot>;
 
   async loadRoutes(): Promise<{ routes: BusRoute[]; warnings: string[] }> {
@@ -197,6 +232,7 @@ export class BusDataService {
         id: item.stop,
         name: await this.getStopName('KMB', item.stop),
         sequence: Number(item.seq),
+        ...this.getStopCoordinates('KMB', item.stop),
       }));
     }
 
@@ -209,6 +245,7 @@ export class BusDataService {
         id: item.stop,
         name: await this.getStopName('CTB', item.stop),
         sequence: item.seq,
+        ...this.getStopCoordinates('CTB', item.stop),
       }));
     }
 
@@ -219,6 +256,7 @@ export class BusDataService {
       id: String(stop.stopId),
       name: stop.stopName_c,
       sequence: index + 1,
+      ...parseStopCoordinates(stop.latitude, stop.longitude),
     }));
   }
 
@@ -418,7 +456,15 @@ export class BusDataService {
     const result = await getJson<{ data: KmbStop | CtbStop }>(url);
     const name = result.data.name_tc;
     this.stopNames.set(key, name);
+    const coordinates = parseStopCoordinates(result.data.lat, result.data.long);
+    if (coordinates.latitude !== undefined && coordinates.longitude !== undefined) {
+      this.stopCoordinates.set(key, coordinates);
+    }
     return name;
+  }
+
+  private getStopCoordinates(operator: 'KMB' | 'CTB', stopId: string): StopCoordinates {
+    return this.stopCoordinates.get(`${operator}:${stopId}`) ?? {};
   }
 
   private loadFareSnapshot(): Promise<RouteFareSnapshot> {

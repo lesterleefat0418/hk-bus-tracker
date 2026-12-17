@@ -3,6 +3,7 @@ import { vi } from 'vitest';
 import { BusArrival, BusDataService, BusRoute, BusStop } from './bus-data.service';
 import { GoogleDriveService } from './google-drive.service';
 import { WeatherService } from './weather.service';
+import { RouteGeometryService } from './route-geometry.service';
 import { App } from './app';
 
 const routes: BusRoute[] = [
@@ -91,6 +92,17 @@ describe('App', () => {
               temperature: 27,
               description: '大致天晴',
             }),
+          },
+        },
+        {
+          provide: RouteGeometryService,
+          useValue: {
+            getRoadPath: async () => [
+              [
+                [22.3, 114.1],
+                [22.31, 114.11],
+              ],
+            ],
           },
         },
       ],
@@ -253,6 +265,7 @@ describe('App', () => {
     await fixture.whenStable();
     fixture.detectChanges();
 
+    expect(fixture.nativeElement.querySelector('.route-map-panel')).toBeTruthy();
     expect(fixture.nativeElement.querySelector('.fare-prices')?.textContent).toContain('10.00');
     expect(fixture.nativeElement.querySelector('.fare-prices')?.textContent).toContain('5.00');
 

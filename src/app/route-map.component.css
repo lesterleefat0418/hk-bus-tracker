@@ -1,0 +1,60 @@
+:host {
+  display: block;
+}
+.route-map-panel {
+  margin-top: 16px;
+  overflow: hidden;
+  border: 1px solid #e9edef;
+  border-radius: 9px;
+  background: #fff;
+}
+.route-map-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 12px;
+}
+.route-map-heading > div {
+  display: grid;
+  gap: 3px;
+}
+.route-map-heading strong {
+  color: #48555e;
+  font-size: 11px;
+}
+.route-map-heading small {
+  color: #909ba2;
+  font-size: 9px;
+}
+.location-button {
+  flex: 0 0 auto;
+  padding: 7px 9px;
+  border: 1px solid #dfe9e5;
+  border-radius: 7px;
+  background: #fff;
+  color: #238b75;
+  font-size: 10px;
+  font-weight: 600;
+}
+.map-status {
+  padding: 8px 12px;
+  color: #72808a;
+  font-size: 10px;
+}
+.route-map-canvas {
+  width: 100%;
+  height: 260px;
+  background: #eef2f1;
+}
+.route-map-footnote {
+  padding: 8px 11px;
+  color: #909ba2;
+  font-size: 9px;
+  line-height: 1.5;
+}
+@media (max-width: 680px) {
+  .route-map-canvas {
+    height: 230px;
+  }
+}

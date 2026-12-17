@@ -367,6 +367,9 @@
                     {{ loadingArrivals() ? '更新中…' : '↻ 更新' }}
                   </button>
                 </div>
+                @if (routeStops().length) {
+                  <app-route-map [route]="route" [stops]="routeStops()" />
+                }
                 <section class="fare-summary" aria-live="polite">
                   <div class="fare-summary-heading">
                     <strong>每程票價</strong>

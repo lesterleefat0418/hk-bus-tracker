@@ -1,0 +1,23 @@
+<section class="route-map-panel" aria-label="巴士路線地圖預覽">
+  <div class="route-map-heading">
+    <div>
+      <strong>路線地圖預覽</strong>
+      <small>運輸署官方巴士路線線形</small>
+    </div>
+    <button class="location-button" type="button" (click)="toggleLocationTracking()">
+      {{ trackingLocation() ? '停止定位' : hasUserLocation() ? '開始追蹤位置' : '顯示我的位置' }}
+    </button>
+  </div>
+  @if (loadingPath()) {
+    <div class="map-status" role="status">正在計算路線路徑…</div>
+  } @else if (routeError()) {
+    <div class="map-status error-message" role="status">{{ routeError() }}</div>
+  }
+  @if (locationError()) {
+    <div class="map-status" role="status">{{ locationError() }}</div>
+  }
+  <div #mapHost class="route-map-canvas" aria-label="顯示巴士站、官方行車路線及你的位置"></div>
+  <div class="route-map-footnote">
+    行車線採用運輸署專營巴士路線中心線。地圖 © OpenStreetMap contributors；GPS 位置只在此裝置顯示。
+  </div>
+</section>

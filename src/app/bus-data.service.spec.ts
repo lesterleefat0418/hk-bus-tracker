@@ -87,6 +87,95 @@ describe('BusDataService fares', () => {
     });
   });
 
+  describe('BusDataService stop coordinates', () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('loads KMB stop coordinates along with stop names', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockResolvedValueOnce({
+            ok: true,
+            json: async () => ({ data: [{ seq: '1', stop: 'kmb-stop' }] }),
+          })
+          .mockResolvedValueOnce({
+            ok: true,
+            json: async () => ({
+              data: { stop: 'kmb-stop', name_tc: '九巴站', lat: '22.3', long: '114.1' },
+            }),
+          }),
+      );
+
+      await expect(new BusDataService().getStops(route)).resolves.toEqual([
+        { id: 'kmb-stop', name: '九巴站', sequence: 1, latitude: 22.3, longitude: 114.1 },
+      ]);
+    });
+
+    it('loads CTB stop coordinates along with stop names', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi
+          .fn()
+          .mockResolvedValueOnce({
+            ok: true,
+            json: async () => ({ data: [{ seq: 1, stop: 'ctb-stop' }] }),
+          })
+          .mockResolvedValueOnce({
+            ok: true,
+            json: async () => ({
+              data: { stop: 'ctb-stop', name_tc: '城巴站', lat: '22.4', long: '114.2' },
+            }),
+          }),
+      );
+
+      await expect(
+        new BusDataService().getStops({
+          ...route,
+          id: 'CTB:1:O',
+          operator: 'CTB',
+          operatorName: '城巴',
+          code: '1',
+          serviceType: '1',
+        }),
+      ).resolves.toEqual([
+        { id: 'ctb-stop', name: '城巴站', sequence: 1, latitude: 22.4, longitude: 114.2 },
+      ]);
+    });
+
+    it('loads NLB stop coordinates from its route-stop listing', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () => ({
+            stops: [
+              {
+                stopId: 1,
+                stopName_c: '嶼巴站',
+                latitude: '22.5',
+                longitude: '114.3',
+              },
+            ],
+          }),
+        }),
+      );
+
+      await expect(
+        new BusDataService().getStops({
+          ...route,
+          id: 'NLB:1',
+          operator: 'NLB',
+          operatorName: '嶼巴',
+          code: '1',
+          serviceType: '1',
+        }),
+      ).resolves.toEqual([
+        { id: '1', name: '嶼巴站', sequence: 1, latitude: 22.5, longitude: 114.3 },
+      ]);
+    });
+  });
+
   it('returns no fare when no exact route match exists', async () => {
     installFareSnapshot();
     const service = new BusDataService();
