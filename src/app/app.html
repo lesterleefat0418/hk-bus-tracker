@@ -70,8 +70,15 @@
             </button>
           }
         </div>
-        <span class="today">{{ today }}</span>
-        <span class="weather"><span>☀</span> 24°</span>
+        <span class="today">{{ currentDateTime() }}</span>
+        <span class="weather" role="status" [attr.title]="weatherError() || null">
+          @if (currentWeather(); as weather) {
+            <span aria-hidden="true">{{ weatherIcon(weather.description) }}</span>
+            {{ weather.temperature }}° {{ weather.description }}
+          } @else {
+            {{ weatherError() || '正在載入天氣…' }}
+          }
+        </span>
       </div>
     </header>
 

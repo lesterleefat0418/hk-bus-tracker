@@ -2,6 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { BusArrival, BusDataService, BusRoute, BusStop } from './bus-data.service';
 import { GoogleDriveService } from './google-drive.service';
+import { WeatherService } from './weather.service';
 import { App } from './app';
 
 const routes: BusRoute[] = [
@@ -82,6 +83,16 @@ describe('App', () => {
             disconnect: () => undefined,
           },
         },
+        {
+          provide: WeatherService,
+          useValue: {
+            getCurrentWeather: async () => ({
+              location: '中環',
+              temperature: 27,
+              description: '大致天晴',
+            }),
+          },
+        },
       ],
     }).compileComponents();
   });
@@ -95,6 +106,17 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('h1')?.textContent).toContain('下一班車');
     expect(fixture.nativeElement.querySelectorAll('.route-card').length).toBe(3);
     expect(fixture.nativeElement.textContent).toContain('葵盛（東）');
+  });
+
+  it('should show current Hong Kong time and weather data', async () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('.today')?.textContent).toMatch(/\d{1,2}:\d{2}/);
+    expect(fixture.nativeElement.querySelector('.weather')?.textContent).toContain('27°');
+    expect(fixture.nativeElement.querySelector('.weather')?.textContent).toContain('大致天晴');
   });
 
   it('should filter routes as the user types', async () => {

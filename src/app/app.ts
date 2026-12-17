@@ -1,6 +1,7 @@
-import { Component, computed, inject, OnInit, signal } from '@angular/core';
+import { Component, computed, DestroyRef, inject, OnInit, signal } from '@angular/core';
 import { BusArrival, BusDataService, BusFare, BusRoute, BusStop } from './bus-data.service';
 import { DriveBackup, GoogleDriveService, TimestampedSubscription } from './google-drive.service';
+import { CurrentWeather, WeatherService } from './weather.service';
 
 type Page = 'explore' | 'saved';
 
@@ -23,6 +24,8 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 export class App implements OnInit {
   private readonly busData = inject(BusDataService);
   private readonly googleDrive = inject(GoogleDriveService);
+  private readonly weatherService = inject(WeatherService);
+  private readonly destroyRef = inject(DestroyRef);
   private detailRequest = 0;
   private arrivalRequest = 0;
   private fareRequest = 0;
@@ -55,11 +58,9 @@ export class App implements OnInit {
   protected readonly driveLinked = signal(false);
   protected readonly driveStatus = signal('正在載入 Google Drive 設定…');
   protected readonly arrivalUpdated = signal('');
-  protected readonly today = new Intl.DateTimeFormat('zh-HK', {
-    month: 'long',
-    day: 'numeric',
-    weekday: 'short',
-  }).format(new Date());
+  protected readonly currentDateTime = signal(this.formatDateTime(new Date()));
+  protected readonly currentWeather = signal<CurrentWeather | null>(null);
+  protected readonly weatherError = signal('');
   protected readonly matchingRoutes = computed(() => {
     const query = this.query().trim();
     return this.filterRoutes(query).slice(0, query ? 60 : 12);
@@ -73,8 +74,25 @@ export class App implements OnInit {
   );
 
   async ngOnInit(): Promise<void> {
+    const clockInterval = setInterval(() => {
+      this.currentDateTime.set(this.formatDateTime(new Date()));
+    }, 60_000);
+    const weatherInterval = setInterval(() => void this.updateWeather(), 10 * 60_000);
+    this.destroyRef.onDestroy(() => {
+      clearInterval(clockInterval);
+      clearInterval(weatherInterval);
+    });
+    void this.updateWeather();
     void this.initializeGoogleDrive();
     await this.loadRoutes();
+  }
+
+  protected weatherIcon(description: string): string {
+    if (description.includes('雷')) return '⛈';
+    if (description.includes('雨')) return '🌧';
+    if (description.includes('晴')) return '☀';
+    if (description.includes('雲')) return '☁';
+    return '🌤';
   }
 
   protected setPage(page: Page): void {
@@ -189,6 +207,30 @@ export class App implements OnInit {
       currency: 'HKD',
       minimumFractionDigits: 2,
     }).format(amount);
+  }
+
+  private formatDateTime(date: Date): string {
+    return new Intl.DateTimeFormat('zh-HK', {
+      timeZone: 'Asia/Hong_Kong',
+      month: 'long',
+      day: 'numeric',
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(date);
+  }
+
+  private async updateWeather(): Promise<void> {
+    try {
+      this.currentWeather.set(await this.weatherService.getCurrentWeather());
+      this.weatherError.set('');
+    } catch (error) {
+      console.error('Unable to load current weather.', error);
+      this.weatherError.set(
+        this.currentWeather() ? '天氣更新失敗，顯示最近一次資料。' : '暫時無法取得天氣資料。',
+      );
+    }
   }
 
   private filterRoutes(query: string): BusRoute[] {

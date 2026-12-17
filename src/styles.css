@@ -245,6 +245,9 @@ button {
   margin-right: 4px;
   color: #f0ad55;
 }
+.weather {
+  white-space: nowrap;
+}
 .page-content {
   max-width: 1160px;
   margin: 0 auto;
