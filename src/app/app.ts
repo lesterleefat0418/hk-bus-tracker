@@ -11,6 +11,7 @@ const DRIVE_LINKED_KEY = 'busbuddy-drive-linked';
 const STOP_STORAGE_KEY = 'busbuddy-last-stops';
 const STOP_SYNC_KEY = 'busbuddy-stop-sync';
 const DEFAULT_ROUTE_CODES = ['970X', '968'];
+const ARRIVAL_REFRESH_INTERVAL_MS = 60_000;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -77,9 +78,13 @@ export class App implements OnInit {
     const clockInterval = setInterval(() => {
       this.currentDateTime.set(this.formatDateTime(new Date()));
     }, 60_000);
+    const arrivalInterval = setInterval(() => {
+      if (!this.loadingArrivals()) this.refreshArrivals();
+    }, ARRIVAL_REFRESH_INTERVAL_MS);
     const weatherInterval = setInterval(() => void this.updateWeather(), 10 * 60_000);
     this.destroyRef.onDestroy(() => {
       clearInterval(clockInterval);
+      clearInterval(arrivalInterval);
       clearInterval(weatherInterval);
     });
     void this.updateWeather();

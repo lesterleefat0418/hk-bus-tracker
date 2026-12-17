@@ -119,6 +119,36 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('.weather')?.textContent).toContain('大致天晴');
   });
 
+  it('should automatically refresh selected stop arrivals every minute', async () => {
+    const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');
+    let fixture: ReturnType<typeof TestBed.createComponent<App>> | undefined;
+    try {
+      const getArrivals = vi.spyOn(busData, 'getArrivals');
+      fixture = TestBed.createComponent(App);
+      fixture.detectChanges();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      (fixture.nativeElement.querySelector('.route-card') as HTMLElement).click();
+      await fixture.whenStable();
+      fixture.detectChanges();
+      getArrivals.mockClear();
+
+      const callbacks = setIntervalSpy.mock.calls
+        .filter(([, delay]) => delay === 60_000)
+        .map(([callback]) => callback);
+      callbacks.forEach((callback) => {
+        if (typeof callback === 'function') callback();
+      });
+      await fixture.whenStable();
+      fixture.detectChanges();
+
+      expect(getArrivals).toHaveBeenCalledTimes(1);
+    } finally {
+      fixture?.destroy();
+      setIntervalSpy.mockRestore();
+    }
+  });
+
   it('should filter routes as the user types', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
