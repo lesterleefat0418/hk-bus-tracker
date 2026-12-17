@@ -32,6 +32,7 @@ const routeShape: RouteShape = [
 describe('RouteMapComponent', () => {
   let fixture: ComponentFixture<RouteMapComponent> | undefined;
   let originalGeolocation: PropertyDescriptor | undefined;
+  let originalSecureContext: PropertyDescriptor | undefined;
 
   afterEach(() => {
     fixture?.destroy();
@@ -42,6 +43,12 @@ describe('RouteMapComponent', () => {
       Reflect.deleteProperty(navigator, 'geolocation');
     }
     originalGeolocation = undefined;
+    if (originalSecureContext) {
+      Object.defineProperty(window, 'isSecureContext', originalSecureContext);
+    } else {
+      Reflect.deleteProperty(window, 'isSecureContext');
+    }
+    originalSecureContext = undefined;
   });
 
   it('requests the current location by default and offers tracking after it is found', async () => {
@@ -93,5 +100,29 @@ describe('RouteMapComponent', () => {
     expect(fixture.nativeElement.querySelector('.location-button')?.textContent).toContain(
       '開始追蹤位置',
     );
+  });
+
+  it('explains that GPS requires HTTPS when geolocation is unavailable in an insecure context', async () => {
+    originalGeolocation = Object.getOwnPropertyDescriptor(navigator, 'geolocation');
+    originalSecureContext = Object.getOwnPropertyDescriptor(window, 'isSecureContext');
+    Object.defineProperty(navigator, 'geolocation', { configurable: true, value: undefined });
+    Object.defineProperty(window, 'isSecureContext', { configurable: true, value: false });
+
+    await TestBed.configureTestingModule({
+      imports: [RouteMapComponent],
+      providers: [
+        {
+          provide: RouteGeometryService,
+          useValue: { getRoadPath: vi.fn().mockResolvedValue(routeShape) },
+        },
+      ],
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(RouteMapComponent);
+    fixture.componentRef.setInput('route', route);
+    fixture.componentRef.setInput('stops', stops);
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.textContent).toContain('GPS 定位需要 HTTPS 網址');
   });
 });

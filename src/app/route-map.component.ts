@@ -73,14 +73,12 @@ export class RouteMapComponent implements AfterViewInit, OnChanges, OnDestroy {
       return;
     }
 
-    if (!navigator.geolocation) {
-      this.locationError.set('此瀏覽器不支援 GPS 定位。');
-      return;
-    }
+    const geolocation = this.getGeolocation();
+    if (!geolocation) return;
 
     this.locationError.set('正在取得定位…');
     try {
-      this.locationWatchId = navigator.geolocation.watchPosition(
+      this.locationWatchId = geolocation.watchPosition(
         (position) => this.updateUserLocation(position),
         (error) => this.handleLocationError(error),
         { enableHighAccuracy: true, maximumAge: 5_000, timeout: 15_000 },
@@ -147,14 +145,12 @@ export class RouteMapComponent implements AfterViewInit, OnChanges, OnDestroy {
   }
 
   private requestInitialLocation(): void {
-    if (!navigator.geolocation) {
-      this.locationError.set('此瀏覽器不支援 GPS 定位。');
-      return;
-    }
+    const geolocation = this.getGeolocation();
+    if (!geolocation) return;
 
     this.locationError.set('正在取得定位…');
     try {
-      navigator.geolocation.getCurrentPosition(
+      geolocation.getCurrentPosition(
         (position) => this.updateUserLocation(position),
         (error) => this.handleLocationError(error),
         { enableHighAccuracy: true, maximumAge: 60_000, timeout: 15_000 },
@@ -163,6 +159,17 @@ export class RouteMapComponent implements AfterViewInit, OnChanges, OnDestroy {
       console.error('Unable to request browser geolocation.', error);
       this.locationError.set('無法取得定位，請檢查瀏覽器的位置權限。');
     }
+  }
+
+  private getGeolocation(): Geolocation | null {
+    if (navigator.geolocation) return navigator.geolocation;
+
+    this.locationError.set(
+      window.isSecureContext
+        ? '此瀏覽器不支援 GPS 定位，請改用 Safari 或 Chrome。'
+        : 'GPS 定位需要 HTTPS 網址；請使用 https:// 開頭的網站連結。透過手機 IP 開啟的 http:// 網址無法定位。',
+    );
+    return null;
   }
 
   private updateUserLocation(position: GeolocationPosition): void {
@@ -191,9 +198,9 @@ export class RouteMapComponent implements AfterViewInit, OnChanges, OnDestroy {
 
   private handleLocationError(error: GeolocationPositionError): void {
     const messages: Record<number, string> = {
-      1: '定位權限被拒絕，請在瀏覽器設定中允許此網站使用位置。',
-      2: '暫時無法取得 GPS 位置，請確認裝置定位已開啟。',
-      3: '定位逾時，請稍後再試。',
+      1: '定位權限未獲允許。請在手機系統設定開啟定位，並在瀏覽器的此網站設定中允許位置，然後重新載入。',
+      2: '無法取得位置，請確認手機的定位服務已開啟，並允許瀏覽器使用位置。',
+      3: '定位逾時，請確認手機定位已開啟，或稍後再試。',
     };
     this.locationError.set(messages[error.code] ?? '無法取得 GPS 位置。');
     if (error.code === error.PERMISSION_DENIED) this.stopLocationTracking();
